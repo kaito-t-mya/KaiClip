@@ -1,0 +1,135 @@
+import AppKit
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem!
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        _ = AppSettings.shared
+        _ = HistoryStore.shared
+        _ = SnippetStore.shared
+
+        setupStatusItem()
+        ClipboardMonitor.shared.start()
+
+        HotkeyManager.shared.onHistory = { PickerController.shared.show(mode: .history) }
+        HotkeyManager.shared.onSnippet = { PickerController.shared.show(mode: .snippets) }
+        HotkeyManager.shared.reloadAll()
+
+        if !HotkeyManager.shared.failures.isEmpty {
+            showHotkeyConflictAlert()
+        }
+        Accessibility.checkOnLaunch()
+    }
+
+    // MARK: メニューバー
+
+    private func setupStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: "KaiClip")
+            button.image?.isTemplate = true
+        }
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
+    }
+
+    @objc private func openHistory() {
+        PickerController.shared.show(mode: .history)
+    }
+
+    @objc private func openSnippets() {
+        PickerController.shared.show(mode: .snippets)
+    }
+
+    @objc private func openSnippetEditor() {
+        AppActions.openWindow(id: "snippets", title: "スニペットを編集", view: SnippetEditorView())
+    }
+
+    @objc private func openSettings() {
+        AppActions.openWindow(id: "settings", title: "KaiClipの設定", view: SettingsView())
+    }
+
+    @objc private func clearHistory() {
+        AppActions.confirmClearHistory()
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+
+    private func showHotkeyConflictAlert() {
+        let alert = NSAlert()
+        alert.messageText = "ショートカットを登録できませんでした"
+        alert.informativeText = """
+        \(HotkeyManager.shared.failures.joined(separator: "、")) は、他のアプリが使っている可能性があります。
+
+        Clipyを使っている場合は、Clipyを終了してからKaiClipを起動し直してください。
+        または、メニューバーのKaiClip →「設定…」→「ショートカット」で別のキーに変えられます。
+        """
+        alert.addButton(withTitle: "OK")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+}
+
+extension AppDelegate: NSMenuDelegate {
+    /// 開くたびにショートカット表示を最新にする
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let settings = AppSettings.shared
+
+        menu.addItem(item("履歴を開く（\(settings.historyHotkey.display)）", #selector(openHistory)))
+        menu.addItem(item("スニペットを開く（\(settings.snippetHotkey.display)）", #selector(openSnippets)))
+        menu.addItem(.separator())
+        menu.addItem(item("スニペットを編集…", #selector(openSnippetEditor)))
+        menu.addItem(item("設定…", #selector(openSettings)))
+        menu.addItem(.separator())
+        menu.addItem(item("履歴をすべて消去…", #selector(clearHistory)))
+        menu.addItem(.separator())
+        menu.addItem(item("KaiClipを終了", #selector(quit)))
+    }
+
+    private func item(_ title: String, _ action: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        return item
+    }
+}
+
+/// どこからでも呼ぶ操作
+enum AppActions {
+    private static var windows: [String: NSWindow] = [:]
+
+    static var versionString: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "開発版"
+    }
+
+    static func openWindow<V: View>(id: String, title: String, view: V) {
+        NSApp.activate(ignoringOtherApps: true)
+        if let window = windows[id] {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.title = title
+        window.styleMask.insert([.resizable, .closable, .titled, .miniaturizable])
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        windows[id] = window
+    }
+
+    static func confirmClearHistory() {
+        let alert = NSAlert()
+        alert.messageText = "履歴をすべて消去しますか？"
+        alert.informativeText = "保存されている履歴\(HistoryStore.shared.items.count)件がすべて消えます。元に戻せません。スニペットは消えません。"
+        alert.addButton(withTitle: "消去")
+        alert.addButton(withTitle: "キャンセル")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            HistoryStore.shared.clear()
+        }
+    }
+}
