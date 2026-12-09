@@ -282,8 +282,6 @@ final class PickerController: NSObject, NSWindowDelegate {
     private func screen(containing point: NSPoint) -> NSScreen? {
         NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
     }
-        panel.setFrameOrigin(origin)
-    }
 
     private func installKeyMonitor() {
         removeKeyMonitor()
