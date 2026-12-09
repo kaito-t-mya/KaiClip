@@ -1,6 +1,11 @@
 import AppKit
 import SwiftUI
 
+enum PickerLayout {
+    static let width: CGFloat = 340
+    static let height: CGFloat = 300
+}
+
 enum PickerMode {
     case history
     case snippets
@@ -61,15 +66,16 @@ struct PickerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Image(systemName: model.mode == .history ? "clock.arrow.circlepath" : "text.quote")
                     .foregroundStyle(.secondary)
                 TextField(model.mode == .history ? "履歴を検索" : "スニペットを検索", text: $model.query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 15))
+                    .font(.system(size: 13))
                     .focused($searchFocused)
             }
-            .padding(10)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
 
             Divider()
 
@@ -83,7 +89,7 @@ struct PickerView: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(spacing: 2) {
+                        LazyVStack(spacing: 1) {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                                 PickerRowView(row: row, number: index + 1, selected: index == model.selection)
                                     .id(index)
@@ -96,7 +102,7 @@ struct PickerView: View {
                                     }
                             }
                         }
-                        .padding(6)
+                        .padding(4)
                     }
                     .onChange(of: model.selection) { newValue in
                         proxy.scrollTo(newValue)
@@ -107,13 +113,14 @@ struct PickerView: View {
             Divider()
 
             Text(footer)
-                .font(.caption)
+                .font(.caption2)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
         }
-        .frame(width: 460, height: 420)
+        .frame(width: PickerLayout.width, height: PickerLayout.height)
         .onAppear { searchFocused = true }
         .onChange(of: model.focusToken) { _ in
             DispatchQueue.main.async { searchFocused = true }
@@ -134,7 +141,7 @@ struct PickerView: View {
     private var footer: String {
         switch model.mode {
         case .history:
-            return "↩ 書式なしで貼る　⌥↩ 書式つきで貼る　esc 閉じる"
+            return "↩ 書式なし　⌥↩ 書式つき　esc 閉じる"
         case .snippets:
             return "↩ 貼る　esc 閉じる"
         }
@@ -147,28 +154,29 @@ struct PickerRowView: View {
     let selected: Bool
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text("\(number)")
-                .font(.caption.monospacedDigit())
+                .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: 22, alignment: .trailing)
-            VStack(alignment: .leading, spacing: 2) {
+                .frame(width: 18, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 1) {
                 Text(row.title)
+                    .font(.system(size: 12))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let subtitle = row.subtitle {
                     Text(subtitle)
-                        .font(.caption)
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 5)
-        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .padding(.horizontal, 5)
         .background(
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: 5)
                 .fill(selected ? Color.accentColor.opacity(0.25) : Color.clear)
         )
     }
@@ -189,7 +197,7 @@ final class PickerController: NSObject, NSWindowDelegate {
 
     override init() {
         panel = KeyPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 420),
+            contentRect: NSRect(x: 0, y: 0, width: PickerLayout.width, height: PickerLayout.height),
             styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -227,7 +235,7 @@ final class PickerController: NSObject, NSWindowDelegate {
         model.query = ""
         model.selection = 0
 
-        positionNearMouse()
+        positionPanel()
         panel.makeKeyAndOrderFront(nil)
         model.focusToken += 1
         installKeyMonitor()
@@ -242,15 +250,38 @@ final class PickerController: NSObject, NSWindowDelegate {
         close()
     }
 
-    private func positionNearMouse() {
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+    /// 文字カーソルの右に出す（取れなければマウスの右下）
+    private func positionPanel() {
         let size = panel.frame.size
-        var origin = NSPoint(x: mouse.x - 20, y: mouse.y - size.height + 10)
-        if let visible = screen?.visibleFrame {
+        let gap: CGFloat = 6
+        var origin: NSPoint
+        let anchor: NSPoint
+
+        if let caret = CaretLocator.caretRect() {
+            anchor = NSPoint(x: caret.midX, y: caret.midY)
+            // 上端をカーソルの上端にそろえて、右側に置く
+            origin = NSPoint(x: caret.maxX + gap, y: caret.maxY - size.height)
+            if let visible = screen(containing: anchor)?.visibleFrame,
+               origin.x + size.width > visible.maxX - 8 {
+                // 右に入りきらなければ左側に
+                origin.x = caret.minX - size.width - gap
+            }
+        } else {
+            let mouse = NSEvent.mouseLocation
+            anchor = mouse
+            origin = NSPoint(x: mouse.x + 12, y: mouse.y - size.height)
+        }
+
+        if let visible = screen(containing: anchor)?.visibleFrame {
             origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
             origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
         }
+        panel.setFrameOrigin(origin)
+    }
+
+    private func screen(containing point: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
+    }
         panel.setFrameOrigin(origin)
     }
 
