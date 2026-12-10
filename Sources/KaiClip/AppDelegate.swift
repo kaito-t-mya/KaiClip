@@ -5,6 +5,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 一時的な場所やダウンロードフォルダから起動していたら、正しい場所から起動し直す
+        if AppLocation.fixOnLaunch() {
+            return
+        }
+
         _ = AppSettings.shared
         _ = HistoryStore.shared
         _ = SnippetStore.shared
