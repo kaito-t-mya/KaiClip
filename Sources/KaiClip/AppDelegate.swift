@@ -158,6 +158,10 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(item("履歴をすべて消去…", #selector(clearHistory)))
         menu.addItem(.separator())
         menu.addItem(item("KaiClipを終了", #selector(quit)))
+        menu.addItem(.separator())
+        let versionItem = NSMenuItem(title: "KaiClip \(AppActions.versionString)", action: nil, keyEquivalent: "")
+        versionItem.isEnabled = false
+        menu.addItem(versionItem)
     }
 
     private func item(_ title: String, _ action: Selector) -> NSMenuItem {
