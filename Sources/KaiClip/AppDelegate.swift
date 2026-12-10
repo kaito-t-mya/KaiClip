@@ -95,6 +95,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppActions.openWindow(id: "settings", title: "KaiClipの設定", view: SettingsView())
     }
 
+    @objc private func showUnreadable() {
+        guard let unreadable = ClipboardMonitor.shared.lastUnreadable else { return }
+        let alert = NSAlert()
+        alert.messageText = "文字として読み取れないコピーがありました"
+        alert.informativeText = """
+        コピーした内容に、KaiClipが文字として読める形式がありませんでした。
+        この画面のスクショを開発者に送ってもらえると、読めるように直せます（コピーした中身は記録していません）。
+
+        形式：
+        \(unreadable.types.joined(separator: "\n"))
+        """
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "この表示を消す")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn {
+            ClipboardMonitor.shared.clearUnreadable()
+        }
+    }
+
     @objc private func showUpdate() {
         Updater.shared.promptAvailable()
     }
@@ -146,6 +165,12 @@ extension AppDelegate: NSMenuDelegate {
             let kind = update.tag == "beta" ? "試作版" : "新しい版"
             menu.addItem(item("⬆️ \(kind)があります（\(update.info.version)）…", #selector(showUpdate)))
             menu.addItem(.separator())
+        }
+
+        if let unreadable = ClipboardMonitor.shared.lastUnreadable {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "H:mm"
+            menu.addItem(item("⚠️ 記録できなかったコピーがあります（\(formatter.string(from: unreadable.date))）…", #selector(showUnreadable)))
         }
 
         let infoItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")

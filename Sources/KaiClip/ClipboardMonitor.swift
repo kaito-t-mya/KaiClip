@@ -9,6 +9,9 @@ final class ClipboardMonitor {
     private var timer: Timer?
     private var activity: NSObjectProtocol?
 
+    /// 最後に記録できなかったコピー（中身は持たず、時刻と形式の名前だけ）
+    private(set) var lastUnreadable: (date: Date, types: [String])?
+
     private init() {
         watcher.shouldIgnore = {
             guard let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return false }
@@ -16,6 +19,9 @@ final class ClipboardMonitor {
         }
         watcher.onCapture = { clip in
             HistoryStore.shared.add(HistoryItem(plain: clip.plain, rtf: clip.rtf, html: clip.html))
+        }
+        watcher.onUnreadable = { [weak self] types in
+            self?.lastUnreadable = (Date(), types)
         }
     }
 
@@ -37,6 +43,10 @@ final class ClipboardMonitor {
     /// 履歴パネルを開く直前などに、すぐ確認する（直前のコピーを取りこぼさない）
     func checkNow() {
         watcher.poll()
+    }
+
+    func clearUnreadable() {
+        lastUnreadable = nil
     }
 
     /// KaiClip自身がクリップボードに書き込んだときは履歴に入れない

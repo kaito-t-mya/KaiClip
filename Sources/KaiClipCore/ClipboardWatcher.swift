@@ -10,6 +10,8 @@ public final class ClipboardWatcher {
     public var shouldIgnore: () -> Bool = { false }
     /// 新しくコピーされた内容が見つかったとき
     public var onCapture: (CapturedClip) -> Void = { _ in }
+    /// 何度読み直しても文字が取れなかったとき（画像だけのコピーは除く）。中身は渡さず、形式の名前だけ
+    public var onUnreadable: ([String]) -> Void = { _ in }
 
     public private(set) var lastChangeCount: Int
     private var pendingRetries = 0
@@ -48,6 +50,9 @@ public final class ClipboardWatcher {
 
         guard let clip = ClipboardReader.read(from: pasteboard) else {
             pendingRetries -= 1
+            if pendingRetries == 0, ClipboardReader.isUnreadableNonImage(pasteboard) {
+                onUnreadable((pasteboard.types ?? []).map(\.rawValue))
+            }
             return nil
         }
 

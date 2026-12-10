@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import KaiClipCore
 
@@ -202,6 +203,108 @@ final class ClipboardReaderTests: XCTestCase {
         pasteboard.setString("画像のあとの文字", forType: .string)
         watcher.poll()
         XCTAssertEqual(captured, ["画像のあとの文字"])
+    }
+
+    // MARK: いろいろな形式
+
+    func testWebURLOnly() {
+        pasteboard.declareTypes([.URL], owner: nil)
+        pasteboard.setString("https://us02web.zoom.us/j/123456789?pwd=abc", forType: .URL)
+        XCTAssertEqual(ClipboardReader.read(from: pasteboard)?.plain, "https://us02web.zoom.us/j/123456789?pwd=abc")
+    }
+
+    func testWebURLObject() {
+        pasteboard.clearContents()
+        pasteboard.writeObjects([NSURL(string: "https://zoom.us/j/987654321")!])
+        XCTAssertEqual(ClipboardReader.read(from: pasteboard)?.plain, "https://zoom.us/j/987654321")
+    }
+
+    func testURLWithTitleKeepsURL() {
+        let item = NSPasteboardItem()
+        item.setString("https://meet.example.com/abc", forType: .URL)
+        item.setString("会議のリンク", forType: NSPasteboard.PasteboardType("public.url-name"))
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+        XCTAssertEqual(ClipboardReader.read(from: pasteboard)?.plain, "https://meet.example.com/abc")
+    }
+
+    func testLegacyAppleURLType() {
+        let type = NSPasteboard.PasteboardType("Apple URL pasteboard type")
+        pasteboard.declareTypes([type], owner: nil)
+        pasteboard.setPropertyList(["https://zoom.us/j/111", ""], forType: type)
+        XCTAssertEqual(ClipboardReader.read(from: pasteboard)?.plain, "https://zoom.us/j/111")
+    }
+
+    func testWebArchiveOnly() {
+        let type = NSPasteboard.PasteboardType("Apple Web Archive pasteboard type")
+        let archive: [String: Any] = [
+            "WebMainResource": [
+                "WebResourceData": Data("<p>Zoomミーティング<br>https://zoom.us/j/222</p>".utf8),
+                "WebResourceMIMEType": "text/html",
+                "WebResourceURL": "about:blank",
+            ]
+        ]
+        pasteboard.declareTypes([type], owner: nil)
+        pasteboard.setPropertyList(archive, forType: type)
+        XCTAssertEqual(ClipboardReader.read(from: pasteboard)?.plain, "Zoomミーティング\nhttps://zoom.us/j/222")
+    }
+
+    func testMultipleItemsAreJoined() {
+        pasteboard.clearContents()
+        pasteboard.writeObjects(["1つ目" as NSString, "2つ目" as NSString])
+        XCTAssertEqual(ClipboardReader.read(from: pasteboard)?.plain, "1つ目\n2つ目")
+    }
+
+    func testOtherTextTypeLikeJSON() {
+        let type = NSPasteboard.PasteboardType(UTType.json.identifier)
+        pasteboard.declareTypes([type], owner: nil)
+        pasteboard.setData(Data(#"{"zoom":"https://zoom.us/j/333"}"#.utf8), forType: type)
+        XCTAssertEqual(ClipboardReader.read(from: pasteboard)?.plain, #"{"zoom":"https://zoom.us/j/333"}"#)
+    }
+
+    func testLegacyStringType() {
+        let type = NSPasteboard.PasteboardType("NSStringPboardType")
+        pasteboard.declareTypes([type], owner: nil)
+        pasteboard.setString("古い形式の文字", forType: type)
+        XCTAssertEqual(ClipboardReader.read(from: pasteboard)?.plain, "古い形式の文字")
+    }
+
+    func testEmojiAndSymbols() {
+        let text = "😀 ✅ ① ㈱ 𠮷野家 ကျေးဇူးတင်ပါတယ် \t タブ"
+        pasteboard.setString(text, forType: .string)
+        XCTAssertEqual(ClipboardReader.read(from: pasteboard)?.plain, text)
+    }
+
+    func testVeryLongText() {
+        let text = String(repeating: "長い文章。", count: 50_000)
+        pasteboard.setString(text, forType: .string)
+        XCTAssertEqual(ClipboardReader.read(from: pasteboard)?.plain, text)
+    }
+
+    func testUnreadableNonImageIsReported() {
+        let watcher = ClipboardWatcher(pasteboard: pasteboard)
+        var reported: [String] = []
+        watcher.onUnreadable = { reported = $0 }
+        let type = NSPasteboard.PasteboardType("com.kaiclip.test.binary")
+        pasteboard.declareTypes([type], owner: nil)
+        pasteboard.setData(Data([0x00, 0x01, 0xFF]), forType: type)
+        for _ in 0..<(ClipboardWatcher.maxRetries + 1) { watcher.poll() }
+        XCTAssertEqual(reported, ["com.kaiclip.test.binary"])
+    }
+
+    func testImageIsNotReportedAsUnreadable() {
+        let watcher = ClipboardWatcher(pasteboard: pasteboard)
+        var reportedCount = 0
+        watcher.onUnreadable = { _ in reportedCount += 1 }
+        let image = NSImage(size: NSSize(width: 4, height: 4))
+        image.lockFocus()
+        NSColor.blue.setFill()
+        NSRect(x: 0, y: 0, width: 4, height: 4).fill()
+        image.unlockFocus()
+        pasteboard.clearContents()
+        pasteboard.writeObjects([image])
+        for _ in 0..<(ClipboardWatcher.maxRetries + 1) { watcher.poll() }
+        XCTAssertEqual(reportedCount, 0)
     }
 
     func testHTMLToPlain() {
