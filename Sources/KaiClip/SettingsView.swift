@@ -14,7 +14,7 @@ struct SettingsView: View {
                 .tabItem { Label("除外アプリ", systemImage: "nosign") }
         }
         .padding()
-        .frame(width: 500, height: 340)
+        .frame(width: 520, height: 400)
     }
 }
 
@@ -40,6 +40,13 @@ struct GeneralSettingsView: View {
                 Text(launchError)
                     .font(.caption)
                     .foregroundStyle(.red)
+            }
+
+            Toggle("新しい版を自動で確認する", isOn: $settings.autoCheckUpdates)
+            Toggle("試作版も受け取る（テストする人向け）", isOn: $settings.receiveBeta)
+            HStack {
+                Button("今すぐアップデートを確認") { Updater.shared.check(userInitiated: true) }
+                Spacer()
             }
 
             HStack {

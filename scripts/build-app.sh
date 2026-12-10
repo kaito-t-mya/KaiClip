@@ -31,7 +31,14 @@ else
   codesign --force --deep --sign - "$APP"
 fi
 echo "Designated requirement:"
-codesign -d -r- "$APP" 2>&1 | tail -1
+DR="$(codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => //p')"
+echo "$DR"
+# 自動アップデートと同じ確認（同じ署名の条件を満たすか）をここでも行う
+if codesign --verify --deep --strict -R="$DR" "$APP"; then
+  echo "Self-update signature check: OK"
+else
+  echo "::warning::署名の確認に失敗しました"
+fi
 
 (cd dist && ditto -c -k --keepParent KaiClip.app KaiClip.zip)
 echo "Built dist/KaiClip.zip (version $VERSION)"

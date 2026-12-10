@@ -17,6 +17,16 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(excludedBundleIDs, forKey: "excludedBundleIDs") }
     }
 
+    /// 新しい版を自動で確認する
+    @Published var autoCheckUpdates: Bool {
+        didSet { defaults.set(autoCheckUpdates, forKey: "autoCheckUpdates") }
+    }
+
+    /// 試作版も受け取る（テストする人向け）
+    @Published var receiveBeta: Bool {
+        didSet { defaults.set(receiveBeta, forKey: "receiveBeta") }
+    }
+
     @Published var historyHotkey: HotkeySpec {
         didSet {
             saveHotkey(historyHotkey, key: "historyHotkey")
@@ -36,6 +46,8 @@ final class AppSettings: ObservableObject {
         let limit = stored.integer(forKey: "historyLimit")
         historyLimit = limit > 0 ? limit : 50
         excludedBundleIDs = stored.stringArray(forKey: "excludedBundleIDs") ?? []
+        autoCheckUpdates = stored.object(forKey: "autoCheckUpdates") as? Bool ?? true
+        receiveBeta = stored.bool(forKey: "receiveBeta")
         historyHotkey = AppSettings.loadHotkey(key: "historyHotkey") ?? .defaultHistory
         snippetHotkey = AppSettings.loadHotkey(key: "snippetHotkey") ?? .defaultSnippet
     }

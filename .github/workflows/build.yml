@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# 同じブランチで連続して送ったら、古い方のビルドは止める
+concurrency:
+  group: build-${{ github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-15-intel
@@ -52,12 +57,33 @@ jobs:
           name: KaiClip
           path: dist/KaiClip.zip
 
-      - name: Publish "latest" release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest dist/KaiClip.zip \
+          VERSION="1.0.${{ github.run_number }}"
+          BUILD="${{ github.run_number }}"
+          NOTES="$(git log -1 --pretty=%s)"
+
+          # main → 公開版（latest）／それ以外のブランチ → 試作版（beta）
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            TAG="latest"
+            TITLE="KaiClip ${VERSION}"
+            PRERELEASE=""
+          else
+            TAG="beta"
+            TITLE="KaiClip 試作版 ${VERSION}"
+            PRERELEASE="--prerelease"
+          fi
+
+          # アプリが更新を確認するためのファイル
+          jq -n --arg version "$VERSION" --argjson build "$BUILD" --arg notes "$NOTES" \
+            '{version: $version, build: $build, notes: $notes}' > dist/version.json
+          cat dist/version.json
+
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" dist/KaiClip.zip dist/version.json \
             --target "${{ github.sha }}" \
-            --title "KaiClip 最新版 (1.0.${{ github.run_number }})" \
-            --notes "KaiClip.zip をダウンロードして、README のインストール手順を見てください。"
+            --title "$TITLE" \
+            --notes "変更点：${NOTES}" \
+            $PRERELEASE

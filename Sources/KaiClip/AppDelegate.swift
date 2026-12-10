@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showHotkeyConflictAlert()
         }
         Accessibility.checkOnLaunch()
+        Updater.shared.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -89,6 +90,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppActions.openWindow(id: "settings", title: "KaiClipの設定", view: SettingsView())
     }
 
+    @objc private func showUpdate() {
+        Updater.shared.promptAvailable()
+    }
+
+    @objc private func checkUpdates() {
+        Updater.shared.check(userInitiated: true)
+    }
+
     @objc private func clearHistory() {
         AppActions.confirmClearHistory()
     }
@@ -128,6 +137,12 @@ extension AppDelegate: NSMenuDelegate {
         } else {
             status = "履歴 0件"
         }
+        if let update = Updater.shared.available {
+            let kind = update.tag == "beta" ? "試作版" : "新しい版"
+            menu.addItem(item("⬆️ \(kind)があります（\(update.info.version)）…", #selector(showUpdate)))
+            menu.addItem(.separator())
+        }
+
         let infoItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
         infoItem.isEnabled = false
         menu.addItem(infoItem)
@@ -138,6 +153,7 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(item("スニペットを編集…", #selector(openSnippetEditor)))
         menu.addItem(item("設定…", #selector(openSettings)))
+        menu.addItem(item("アップデートを確認…", #selector(checkUpdates)))
         menu.addItem(.separator())
         menu.addItem(item("履歴をすべて消去…", #selector(clearHistory)))
         menu.addItem(.separator())
