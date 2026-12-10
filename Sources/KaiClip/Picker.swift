@@ -24,9 +24,14 @@ final class PickerModel: ObservableObject {
     @Published var mode: PickerMode = .history
     @Published var rows: [PickerRow] = []
     @Published var query = "" {
-        didSet { selection = 0 }
+        didSet {
+            selection = 0
+            scrollToken += 1
+        }
     }
     @Published var selection = 0
+    /// キーボードで選択を動かしたときだけ増やす（マウスでスクロール中は自動で戻さない）
+    @Published var scrollToken = 0
     /// 表示するたびに増やして、検索欄にフォーカスを戻す
     @Published var focusToken = 0
 
@@ -45,6 +50,7 @@ final class PickerModel: ObservableObject {
         let count = filtered.count
         guard count > 0 else { return }
         selection = min(max(selection + delta, 0), count - 1)
+        scrollToken += 1
     }
 
     func activateSelected(formatted: Bool) {
@@ -104,8 +110,8 @@ struct PickerView: View {
                         }
                         .padding(4)
                     }
-                    .onChange(of: model.selection) { newValue in
-                        proxy.scrollTo(newValue)
+                    .onChange(of: model.scrollToken) { _ in
+                        proxy.scrollTo(model.selection)
                     }
                 }
             }
