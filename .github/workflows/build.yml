@@ -3,6 +3,10 @@ name: Build KaiClip
 on:
   push:
     branches: ["**"]
+    # 説明書やビルド設定だけの変更では、新しい版を出さない
+    paths-ignore:
+      - "**.md"
+      - ".github/**"
   workflow_dispatch:
 
 permissions:
