@@ -230,6 +230,9 @@ final class PickerController: NSObject, NSWindowDelegate {
             close()
             if sameMode { return }
         }
+        // 直前のコピーが確実に入るように、開く前に一度確認する
+        ClipboardMonitor.shared.checkNow()
+
         model.mode = mode
         model.rows = mode == .history ? historyRows() : snippetRows()
         model.query = ""

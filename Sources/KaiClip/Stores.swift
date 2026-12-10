@@ -56,6 +56,8 @@ final class AppSettings: ObservableObject {
 final class HistoryStore: ObservableObject {
     static let shared = HistoryStore()
     private let fileName = "history.json"
+    private let saveQueue = DispatchQueue(label: "KaiClip.history.save", qos: .utility)
+    private var saveWorkItem: DispatchWorkItem?
 
     @Published private(set) var items: [HistoryItem] = []
 
@@ -75,7 +77,7 @@ final class HistoryStore: ObservableObject {
         var item = items.remove(at: index)
         item.date = Date()
         items.insert(item, at: 0)
-        save()
+        scheduleSave()
     }
 
     func trim() {
@@ -83,15 +85,29 @@ final class HistoryStore: ObservableObject {
         if items.count > limit {
             items = Array(items.prefix(limit))
         }
-        save()
+        scheduleSave()
     }
 
     func clear() {
         items = []
-        save()
+        scheduleSave()
     }
 
-    private func save() {
+    /// 保存はまとめて裏で行う（コピーのたびに画面が固まらないように）
+    private func scheduleSave() {
+        saveWorkItem?.cancel()
+        let snapshot = items
+        let fileName = self.fileName
+        let work = DispatchWorkItem {
+            Storage.save(snapshot, to: fileName)
+        }
+        saveWorkItem = work
+        saveQueue.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    /// 終了するときは待たずにすぐ保存
+    func saveNow() {
+        saveWorkItem?.cancel()
         Storage.save(items, to: fileName)
     }
 }

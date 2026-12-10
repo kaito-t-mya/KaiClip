@@ -23,6 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Accessibility.checkOnLaunch()
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        HistoryStore.shared.saveNow()
+    }
+
     // MARK: 編集メニュー（⌘C・⌘V・⌘X・⌘A・⌘Zを効かせるため）
 
     private func setupMainMenu() {
@@ -113,6 +117,21 @@ extension AppDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let settings = AppSettings.shared
+
+        // 記録できているかひと目でわかるように
+        let history = HistoryStore.shared.items
+        let status: String
+        if let latest = history.first {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "H:mm:ss"
+            status = "履歴 \(history.count)件（最新 \(formatter.string(from: latest.date))）"
+        } else {
+            status = "履歴 0件"
+        }
+        let infoItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
+        infoItem.isEnabled = false
+        menu.addItem(infoItem)
+        menu.addItem(.separator())
 
         menu.addItem(item("履歴を開く（\(settings.historyHotkey.display)）", #selector(openHistory)))
         menu.addItem(item("スニペットを開く（\(settings.snippetHotkey.display)）", #selector(openSnippets)))

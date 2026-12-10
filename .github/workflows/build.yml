@@ -17,6 +17,9 @@ jobs:
       - name: Swift version
         run: swift --version
 
+      - name: Run tests
+        run: swift test
+
       - name: Build app
         run: |
           chmod +x scripts/build-app.sh
