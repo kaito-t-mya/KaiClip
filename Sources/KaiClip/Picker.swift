@@ -12,17 +12,28 @@ enum PickerMode {
 }
 
 struct PickerRow: Identifiable {
+    enum Kind {
+        case item
+        case folder
+    }
+
     let id: UUID
+    var kind: Kind = .item
     let title: String
     let subtitle: String?
+    /// 右側に出す小さい文字（フォルダの件数など）
+    var trailing: String? = nil
     let searchText: String
+    /// スニペットが入っているフォルダ
+    var folderID: UUID? = nil
     /// formatted: ⌥を押していたら true
     let action: (Bool) -> Void
 }
 
 final class PickerModel: ObservableObject {
     @Published var mode: PickerMode = .history
-    @Published var rows: [PickerRow] = []
+    /// スニペットで開いているフォルダ（nil ならフォルダの一覧）
+    @Published var folderID: UUID?
     @Published var query = "" {
         didSet {
             selection = 0
@@ -34,31 +45,99 @@ final class PickerModel: ObservableObject {
     @Published var scrollToken = 0
     /// 表示するたびに増やして、検索欄にフォーカスを戻す
     @Published var focusToken = 0
+    /// 一覧の中身が丸ごと変わったときに増やして、一覧を作り直す
+    @Published var listToken = 0
+
+    // 開いたときに作っておく一覧
+    var historyRows: [PickerRow] = []
+    var folderRows: [PickerRow] = []
+    var snippetRows: [PickerRow] = []
 
     var onActivate: ((PickerRow, Bool) -> Void)?
-    /// 履歴／スニペットの一覧を作る（切り替えたときに呼ぶ）
-    var rowsProvider: ((PickerMode) -> [PickerRow])?
+
+    var currentFolderName: String? {
+        guard let folderID else { return nil }
+        return folderRows.first { $0.id == folderID }?.title
+    }
+
+    /// 今表示する一覧（検索の絞り込みも含む）
+    var filtered: [PickerRow] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let base: [PickerRow]
+        switch mode {
+        case .history:
+            base = historyRows
+        case .snippets:
+            if let folderID {
+                base = snippetRows.filter { $0.folderID == folderID }
+            } else if q.isEmpty {
+                base = folderRows
+            } else {
+                // フォルダの一覧で文字を打ったら、全部のスニペットから探す
+                base = snippetRows
+            }
+        }
+        if q.isEmpty { return base }
+        return base.filter { row in
+            row.searchText.localizedCaseInsensitiveContains(q)
+                || (row.subtitle?.localizedCaseInsensitiveContains(q) ?? false)
+        }
+    }
+
+    func load(history: [PickerRow], folders: [PickerRow], snippets: [PickerRow]) {
+        historyRows = history
+        folderRows = folders
+        snippetRows = snippets
+        listToken += 1
+    }
 
     /// パネルを開いたまま、履歴とスニペットを切り替える
     func switchMode(_ newMode: PickerMode) {
         guard newMode != mode else { return }
         mode = newMode
-        rows = rowsProvider?(newMode) ?? []
-        query = ""
-        focusToken += 1
+        folderID = nil
+        resetList()
     }
 
     func toggleMode() {
         switchMode(mode == .history ? .snippets : .history)
     }
 
-    var filtered: [PickerRow] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        if q.isEmpty { return rows }
-        return rows.filter { row in
-            row.searchText.localizedCaseInsensitiveContains(q)
-                || (row.subtitle?.localizedCaseInsensitiveContains(q) ?? false)
+    func openFolder(_ id: UUID) {
+        mode = .snippets
+        folderID = id
+        resetList()
+    }
+
+    /// 1つ上に戻る（フォルダの中 → フォルダ一覧 → 履歴）
+    func goBack() {
+        guard mode == .snippets else { return }
+        if let current = folderID {
+            folderID = nil
+            resetList()
+            if let index = folderRows.firstIndex(where: { $0.id == current }) {
+                selection = index
+                scrollToken += 1
+            }
+        } else {
+            switchMode(.history)
         }
+    }
+
+    /// 選んでいる行がフォルダなら開く。開いたら true
+    @discardableResult
+    func openSelectedFolder() -> Bool {
+        let list = filtered
+        guard list.indices.contains(selection), list[selection].kind == .folder else { return false }
+        openFolder(list[selection].id)
+        return true
+    }
+
+    private func resetList() {
+        query = ""
+        selection = 0
+        listToken += 1
+        focusToken += 1
     }
 
     func move(_ delta: Int) {
@@ -69,15 +148,18 @@ final class PickerModel: ObservableObject {
     }
 
     func activateSelected(formatted: Bool) {
-        let list = filtered
-        guard list.indices.contains(selection) else { return }
-        onActivate?(list[selection], formatted)
+        activate(index: selection, formatted: formatted)
     }
 
     func activate(index: Int, formatted: Bool) {
         let list = filtered
         guard list.indices.contains(index) else { return }
-        onActivate?(list[index], formatted)
+        let row = list[index]
+        if row.kind == .folder {
+            openFolder(row.id)
+        } else {
+            onActivate?(row, formatted)
+        }
     }
 }
 
@@ -92,17 +174,42 @@ struct PickerView: View {
                     model.switchMode(.history)
                 }
                 ModeButton(title: "スニペット", systemImage: "text.quote", selected: model.mode == .snippets) {
-                    model.switchMode(.snippets)
+                    if model.mode == .snippets {
+                        model.folderID = nil
+                        model.query = ""
+                        model.listToken += 1
+                    } else {
+                        model.switchMode(.snippets)
+                    }
                 }
                 Spacer()
             }
             .padding(.horizontal, 6)
             .padding(.top, 6)
 
+            if let folderName = model.currentFolderName {
+                Button {
+                    model.goBack()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left")
+                        Image(systemName: "folder")
+                        Text(folderName).lineLimit(1)
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.top, 5)
+            }
+
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField(model.mode == .history ? "履歴を検索" : "スニペットを検索", text: $model.query)
+                TextField(searchPlaceholder, text: $model.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .focused($searchFocused)
@@ -125,7 +232,6 @@ struct PickerView: View {
                         LazyVStack(spacing: 1) {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                                 PickerRowView(row: row, number: index + 1, selected: index == model.selection)
-                                    .id(index)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         model.activate(index: index, formatted: NSEvent.modifierFlags.contains(.option))
@@ -138,9 +244,14 @@ struct PickerView: View {
                         .padding(4)
                     }
                     .onChange(of: model.scrollToken) { _ in
-                        proxy.scrollTo(model.selection)
+                        let list = model.filtered
+                        if list.indices.contains(model.selection) {
+                            proxy.scrollTo(list[model.selection].id)
+                        }
                     }
                 }
+                // 履歴⇔スニペット、フォルダの出入りのたびに一覧を作り直す（前の表示が残らないように）
+                .id(model.listToken)
             }
 
             Divider()
@@ -160,23 +271,43 @@ struct PickerView: View {
         }
     }
 
-    private var emptyMessage: String {
+    private var searchPlaceholder: String {
         switch model.mode {
         case .history:
-            return model.query.isEmpty ? "まだ履歴がありません" : "見つかりませんでした"
+            return "履歴を検索"
         case .snippets:
-            return model.query.isEmpty
-                ? "スニペットがありません\nメニューバーのKaiClip →「スニペットを編集…」から追加できます"
-                : "見つかりませんでした"
+            if let name = model.currentFolderName {
+                return "「\(name)」の中を検索"
+            }
+            return "スニペットを検索"
+        }
+    }
+
+    private var emptyMessage: String {
+        if !model.query.isEmpty { return "見つかりませんでした" }
+        switch model.mode {
+        case .history:
+            return "まだ履歴がありません"
+        case .snippets:
+            if model.folderID != nil {
+                return "このフォルダにはスニペットがありません"
+            }
+            return "スニペットがありません\nメニューバーのKaiClip →「スニペットを編集…」から追加できます"
         }
     }
 
     private var footer: String {
         switch model.mode {
         case .history:
-            return "↩ 書式なし　⌥↩ 書式つき　tab 切替　esc 閉じる"
+            return "↩ 書式なし　⌥↩ 書式つき　→ スニペット　esc 閉じる"
         case .snippets:
-            return "↩ 貼る　tab 切替　esc 閉じる"
+            if model.folderID != nil {
+                return "↩ 貼る　← 戻る　esc 閉じる"
+            }
+            if !model.query.isEmpty {
+                return "↩ 貼る　esc 閉じる"
+            }
+            return "↩/→ 開く　← 履歴　esc 閉じる"
         }
     }
 }
@@ -216,6 +347,11 @@ struct PickerRowView: View {
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 18, alignment: .trailing)
+            if row.kind == .folder {
+                Image(systemName: "folder")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.title)
                     .font(.system(size: 12))
@@ -229,6 +365,16 @@ struct PickerRowView: View {
                 }
             }
             Spacer(minLength: 0)
+            if let trailing = row.trailing {
+                Text(trailing)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            if row.kind == .folder {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.vertical, 3)
         .padding(.horizontal, 5)
@@ -273,10 +419,6 @@ final class PickerController: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.contentView = NSHostingView(rootView: PickerView(model: model))
 
-        model.rowsProvider = { [weak self] mode in
-            guard let self else { return [] }
-            return mode == .history ? self.historyRows() : self.snippetRows()
-        }
         model.onActivate = { [weak self] row, formatted in
             self?.close()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -297,8 +439,9 @@ final class PickerController: NSObject, NSWindowDelegate {
         // 直前のコピーが確実に入るように、開く前に一度確認する
         ClipboardMonitor.shared.checkNow()
 
+        model.load(history: historyRows(), folders: folderRows(), snippets: snippetRows())
         model.mode = mode
-        model.rows = mode == .history ? historyRows() : snippetRows()
+        model.folderID = nil
         model.query = ""
         model.selection = 0
 
@@ -364,6 +507,18 @@ final class PickerController: NSObject, NSWindowDelegate {
             case 36, 76: // Return / Enter
                 self.model.activateSelected(formatted: event.modifierFlags.contains(.option))
                 return nil
+            case 124: // →：履歴 → スニペット、フォルダ → 中身
+                // 検索欄に文字があるときは、普通にカーソルを動かす
+                guard self.model.query.isEmpty else { return event }
+                if self.model.mode == .history {
+                    self.model.switchMode(.snippets)
+                    return nil
+                }
+                return self.model.openSelectedFolder() ? nil : event
+            case 123: // ←：中身 → フォルダ一覧 → 履歴
+                guard self.model.query.isEmpty, self.model.mode == .snippets else { return event }
+                self.model.goBack()
+                return nil
             case 48: // tab：履歴とスニペットを切り替え
                 self.model.toggleMode()
                 return nil
@@ -397,14 +552,28 @@ final class PickerController: NSObject, NSWindowDelegate {
         }
     }
 
+    private func folderRows() -> [PickerRow] {
+        SnippetStore.shared.folders.map { folder in
+            PickerRow(
+                id: folder.id,
+                kind: .folder,
+                title: folder.name.isEmpty ? "（名前なし）" : folder.name,
+                subtitle: nil,
+                trailing: "\(folder.snippets.count)",
+                searchText: folder.name
+            ) { _ in }
+        }
+    }
+
     private func snippetRows() -> [PickerRow] {
         SnippetStore.shared.folders.flatMap { folder in
             folder.snippets.map { snippet in
                 PickerRow(
                     id: snippet.id,
                     title: snippet.title.isEmpty ? oneLine(snippet.content) : snippet.title,
-                    subtitle: folder.name,
-                    searchText: snippet.title + "\n" + snippet.content
+                    subtitle: oneLine(snippet.content),
+                    searchText: folder.name + "\n" + snippet.title + "\n" + snippet.content,
+                    folderID: folder.id
                 ) { _ in
                     Paster.paste(text: snippet.content, formatted: false)
                 }
