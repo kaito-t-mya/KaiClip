@@ -8,6 +8,8 @@
     <string>KaiClip</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.kaito-t-mya.KaiClip</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>KaiClip</string>
     <key>CFBundlePackageType</key>

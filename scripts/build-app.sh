@@ -18,6 +18,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/KaiClip" "$APP/Contents/MacOS/KaiClip"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" packaging/Info.plist > "$APP/Contents/Info.plist"
 
+# アイコン（アプリ用とメニューバー用）
+iconutil -c icns packaging/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+cp packaging/MenuBarIcon.png packaging/MenuBarIcon@2x.png "$APP/Contents/Resources/"
+
 # 署名：専用の鍵があればそれで（アップデートしてもアクセシビリティの許可が外れない）、なければアドホック署名
 if [ -n "${SIGN_IDENTITY:-}" ]; then
   if codesign --force --deep --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_IDENTITY" "$APP"; then

@@ -71,8 +71,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: "KaiClip")
-            button.image?.isTemplate = true
+            // 専用アイコン（パゴダのクリップ＋顔＋パダウ）。見つからなければMac標準のアイコン
+            let image = Bundle.main.image(forResource: "MenuBarIcon")
+                ?? NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: "KaiClip")
+            image?.size = NSSize(width: 18, height: 18)
+            image?.isTemplate = true
+            image?.accessibilityDescription = "KaiClip"
+            button.image = image
         }
         let menu = NSMenu()
         menu.delegate = self
