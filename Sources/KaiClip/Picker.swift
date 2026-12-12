@@ -3,7 +3,7 @@ import SwiftUI
 
 enum PickerLayout {
     static let width: CGFloat = 340
-    static let height: CGFloat = 300
+    static let height: CGFloat = 324
 }
 
 enum PickerMode {
@@ -36,6 +36,21 @@ final class PickerModel: ObservableObject {
     @Published var focusToken = 0
 
     var onActivate: ((PickerRow, Bool) -> Void)?
+    /// 履歴／スニペットの一覧を作る（切り替えたときに呼ぶ）
+    var rowsProvider: ((PickerMode) -> [PickerRow])?
+
+    /// パネルを開いたまま、履歴とスニペットを切り替える
+    func switchMode(_ newMode: PickerMode) {
+        guard newMode != mode else { return }
+        mode = newMode
+        rows = rowsProvider?(newMode) ?? []
+        query = ""
+        focusToken += 1
+    }
+
+    func toggleMode() {
+        switchMode(mode == .history ? .snippets : .history)
+    }
 
     var filtered: [PickerRow] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -72,8 +87,20 @@ struct PickerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                ModeButton(title: "履歴", systemImage: "clock.arrow.circlepath", selected: model.mode == .history) {
+                    model.switchMode(.history)
+                }
+                ModeButton(title: "スニペット", systemImage: "text.quote", selected: model.mode == .snippets) {
+                    model.switchMode(.snippets)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 6)
+            .padding(.top, 6)
+
             HStack(spacing: 6) {
-                Image(systemName: model.mode == .history ? "clock.arrow.circlepath" : "text.quote")
+                Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                 TextField(model.mode == .history ? "履歴を検索" : "スニペットを検索", text: $model.query)
                     .textFieldStyle(.plain)
@@ -147,10 +174,34 @@ struct PickerView: View {
     private var footer: String {
         switch model.mode {
         case .history:
-            return "↩ 書式なし　⌥↩ 書式つき　esc 閉じる"
+            return "↩ 書式なし　⌥↩ 書式つき　tab 切替　esc 閉じる"
         case .snippets:
-            return "↩ 貼る　esc 閉じる"
+            return "↩ 貼る　tab 切替　esc 閉じる"
         }
+    }
+}
+
+/// 「履歴」「スニペット」の切り替えボタン
+struct ModeButton: View {
+    let title: String
+    let systemImage: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.05))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -222,6 +273,10 @@ final class PickerController: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.contentView = NSHostingView(rootView: PickerView(model: model))
 
+        model.rowsProvider = { [weak self] mode in
+            guard let self else { return [] }
+            return mode == .history ? self.historyRows() : self.snippetRows()
+        }
         model.onActivate = { [weak self] row, formatted in
             self?.close()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -232,9 +287,12 @@ final class PickerController: NSObject, NSWindowDelegate {
 
     func show(mode: PickerMode) {
         if panel.isVisible {
-            let sameMode = model.mode == mode
-            close()
-            if sameMode { return }
+            if model.mode == mode {
+                close()
+            } else {
+                model.switchMode(mode)
+            }
+            return
         }
         // 直前のコピーが確実に入るように、開く前に一度確認する
         ClipboardMonitor.shared.checkNow()
@@ -305,6 +363,9 @@ final class PickerController: NSObject, NSWindowDelegate {
                 return nil
             case 36, 76: // Return / Enter
                 self.model.activateSelected(formatted: event.modifierFlags.contains(.option))
+                return nil
+            case 48: // tab：履歴とスニペットを切り替え
+                self.model.toggleMode()
                 return nil
             case 53: // esc
                 self.close()
